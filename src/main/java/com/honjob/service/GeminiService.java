@@ -44,6 +44,15 @@ public class GeminiService {
 
     public String generateContent(String prompt) {
 
+        if (Boolean.parseBoolean(
+                System.getenv("GEMINI_API_DISABLED"))) {
+            throw new ApiException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "AI_SERVICE_DISABLED",
+                    "현재 AI 서비스는 점검 중입니다."
+            );
+        }
+
         Map<String, Object> requestBody = Map.of(
                 "contents", List.of(
                         Map.of(
