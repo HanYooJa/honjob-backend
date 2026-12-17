@@ -22,15 +22,18 @@ public class AiChatService {
     private final GeminiService geminiService;
     private final JobService jobService;
     private final PolicyService policyService;
+    private final ChatConditionService chatConditionService;
 
     public AiChatService(
             GeminiService geminiService,
             JobService jobService,
-            PolicyService policyService
+            PolicyService policyService,
+            ChatConditionService chatConditionService
     ) {
         this.geminiService = geminiService;
         this.jobService = jobService;
         this.policyService = policyService;
+        this.chatConditionService = chatConditionService;
     }
 
     public AiChatResponse chat(Long userId, String message) {
@@ -42,13 +45,14 @@ public class AiChatService {
             String message,
             List<AiChatHistoryMessage> history
     ) {
-        String intent = geminiService.classifyIntent(message, history);
+
+        String intent = chatConditionService.classifyIntent(message, history);
 
         return switch (intent) {
             case "JOB_SEARCH" -> searchJobs(userId, message, history);
             case "POLICY_SEARCH" -> searchPolicies(message, history);
             case "GENERAL" -> new AiChatResponse(
-                    geminiService.generateGeneralAnswer(message, history),
+                    answerGeneralQuestion(message),
                     List.of(),
                     "GENERAL",
                     List.of()
@@ -61,13 +65,54 @@ public class AiChatService {
         };
     }
 
+    private String answerGeneralQuestion(String message) {
+        String text = message == null
+                ? ""
+                : message.trim()
+                .toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("\\s+", "");
+
+        if (text.contains("면접")) {
+            return geminiService.generateSafeAnswer(
+                    GeminiService.SafeQuestion.INTERVIEW
+            );
+        }
+
+        if (text.contains("이력서")) {
+            return geminiService.generateSafeAnswer(
+                    GeminiService.SafeQuestion.RESUME
+            );
+        }
+
+        if (text.contains("포트폴리오")) {
+            return geminiService.generateSafeAnswer(
+                    GeminiService.SafeQuestion.PORTFOLIO
+            );
+        }
+
+        if (text.contains("취업준비")) {
+            return geminiService.generateSafeAnswer(
+                    GeminiService.SafeQuestion.JOB_PREPARATION
+            );
+        }
+
+        if (text.contains("안녕")) {
+            return "안녕하세요! HonJob입니다. "
+                    + "채용공고 검색과 청년정책 안내를 도와드릴게요.";
+        }
+
+        return "HonJob에서는 채용공고 검색, 청년정책 검색, "
+                + "면접 준비, 이력서 및 포트폴리오 작성, "
+                + "취업 준비 방법을 안내해 드릴 수 있습니다.";
+    }
+
     private AiChatResponse searchJobs(
             Long userId,
             String message,
             List<AiChatHistoryMessage> history
     ) {
         GeminiSearchConditionResponse conditions =
-                geminiService.extractSearchConditions(message, history);
+                chatConditionService.extractSearchConditions(message, history);
 
         List<JobSearchResult> jobs = jobService.searchJobs(
                 conditions.keyword(),
@@ -115,7 +160,7 @@ public class AiChatService {
             List<AiChatHistoryMessage> history
     ) {
         GeminiPolicySearchConditionResponse conditions =
-                geminiService.extractPolicySearchConditions(message, history);
+                chatConditionService.extractPolicySearchConditions(message, history);
 
         List<Policy> policies = policyService.getPolicies(
                 conditions.keyword(),

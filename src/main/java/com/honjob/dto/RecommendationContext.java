@@ -2,7 +2,7 @@ package com.honjob.dto;
 
 import java.util.List;
 
-public record GeminiRecommendationRequest(
+public record RecommendationContext(
         String desiredJob,
         String location,
         Integer maxCommuteTime,

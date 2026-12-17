@@ -1,6 +1,5 @@
 package com.honjob;
 
-import com.honjob.dto.GeminiRecommendationResponse;
 import com.honjob.dto.RecommendationJobResponse;
 import com.honjob.dto.RecommendationResponse;
 import com.honjob.entity.Job;
@@ -9,7 +8,7 @@ import com.honjob.repository.*;
 import com.honjob.service.GeminiService;
 import com.honjob.service.RecommendationService;
 import com.honjob.dto.RecommendationData;
-import com.honjob.dto.GeminiRecommendationRequest;
+import com.honjob.dto.RecommendationContext;
 import com.honjob.entity.Resume;
 import com.honjob.entity.Certificate;
 import com.honjob.entity.SearchHistory;
@@ -33,7 +32,6 @@ import java.time.LocalDate;
 import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -123,28 +121,28 @@ class RecommendationServiceTest {
         return job;
     }
 
-    private GeminiRecommendationResponse.RecommendedJob aiJob(
-            Long jobId, String reason) {
-        return new GeminiRecommendationResponse.RecommendedJob(
-                jobId, reason
-        );
+    private Job createMatchingJob(
+            long id, String title, String location
+    ) {
+        Job job = createJob(id);
+
+        when(job.getTitle()).thenReturn(title);
+        when(job.getLocation()).thenReturn(location);
+
+        return job;
     }
 
     @Test
-    void invalidRecommendationsAreFiltered() {
+    void unrelatedRecommendationsAreFiltered() {
+        List<Job> jobs = List.of(
+                createMatchingJob(1L, "프론트엔드 개발자", "서울"),
+                createMatchingJob(2L, "회계 담당자", "부산"),
+                createMatchingJob(3L, "영업 담당자", "대구"),
+                createMatchingJob(4L, "프론트엔드 개발자", "경기")
+        );
 
-        GeminiRecommendationResponse aiResponse =
-                new GeminiRecommendationResponse(List.of(
-                        aiJob(1L, "직무와 일치"),
-                        aiJob(999L, "존재하지 않는 공고"),
-                        aiJob(2L, ""),
-                        aiJob(3L, "   "),
-                        aiJob(1L, "중복 추천"),
-                        aiJob(4L, "기술 관련성 높음")
-                ));
-
-        when(geminiService.generateRecommendations(anyString()))
-                .thenReturn(aiResponse);
+        when(jobRepository.findAllByOrderByCreatedAtDesc(any()))
+                .thenReturn(jobs);
 
         RecommendationResponse response =
                 recommendationService.generateRecommendations(userId);
@@ -153,62 +151,72 @@ class RecommendationServiceTest {
                 response.getRecommendations();
 
         assertEquals(2, result.size());
-
         assertEquals(1L, result.get(0).getJobId());
-        assertEquals("직무와 일치", result.get(0).getReason());
-
         assertEquals(4L, result.get(1).getJobId());
-        assertEquals("기술 관련성 높음", result.get(1).getReason());
 
-        verify(geminiService, times(1))
-                .generateRecommendations(anyString());
+        assertTrue(result.get(0).getReason().contains("희망 직무"));
+
+        verifyNoInteractions(geminiService);
     }
 
     @Test
     void recommendationsAreLimitedToFive() {
+        List<Job> jobs = LongStream.rangeClosed(1, 7)
+                .mapToObj(id -> createMatchingJob(
+                        id, "프론트엔드 개발자", "서울"))
+                .toList();
 
-        GeminiRecommendationResponse aiResponse =
-                new GeminiRecommendationResponse(List.of(
-                        aiJob(1L, "추천 1"),
-                        aiJob(2L, "추천 2"),
-                        aiJob(3L, "추천 3"),
-                        aiJob(4L, "추천 4"),
-                        aiJob(5L, "추천 5"),
-                        aiJob(6L, "추천 6"),
-                        aiJob(7L, "추천 7")
-                ));
-
-        when(geminiService.generateRecommendations(anyString()))
-                .thenReturn(aiResponse);
+        when(jobRepository.findAllByOrderByCreatedAtDesc(any()))
+                .thenReturn(jobs);
 
         RecommendationResponse response =
                 recommendationService.generateRecommendations(userId);
 
         assertEquals(5, response.getRecommendations().size());
+
+        verifyNoInteractions(geminiService);
     }
 
     @Test
-    void nullAiResponseReturnsEmptyList() {
+    void noMatchingJobsReturnsEmptyList() {
+        List<Job> jobs = List.of(
+                createMatchingJob(1L, "회계 담당자", "부산"),
+                createMatchingJob(2L, "영업 담당자", "대구")
+        );
 
-        when(geminiService.generateRecommendations(anyString()))
-                .thenReturn(null);
+        when(jobRepository.findAllByOrderByCreatedAtDesc(any()))
+                .thenReturn(jobs);
 
         RecommendationResponse response =
                 recommendationService.generateRecommendations(userId);
 
         assertTrue(response.getRecommendations().isEmpty());
+
+        verifyNoInteractions(geminiService);
     }
 
     @Test
-    void nullRecommendationListReturnsEmptyList() {
+    void recommendationsAreSortedByScore() {
+        List<Job> jobs = List.of(
+                createMatchingJob(1L, "회계 담당자", "서울"),
+                createMatchingJob(2L, "프론트엔드 개발자", "경기"),
+                createMatchingJob(3L, "프론트엔드 개발자", "서울")
+        );
 
-        when(geminiService.generateRecommendations(anyString()))
-                .thenReturn(new GeminiRecommendationResponse(null));
+        when(jobRepository.findAllByOrderByCreatedAtDesc(any()))
+                .thenReturn(jobs);
 
         RecommendationResponse response =
                 recommendationService.generateRecommendations(userId);
 
-        assertTrue(response.getRecommendations().isEmpty());
+        List<Long> jobIds = response.getRecommendations()
+                .stream()
+                .map(RecommendationJobResponse::getJobId)
+                .toList();
+
+        assertEquals(List.of(3L, 2L, 1L), jobIds);
+
+        verifyNoInteractions(geminiService);
     }
 
     @Test
@@ -223,8 +231,8 @@ class RecommendationServiceTest {
         RecommendationData data =
                 recommendationService.getRecommendationData(userId);
 
-        GeminiRecommendationRequest request =
-                recommendationService.createGeminiRequest(data);
+        RecommendationContext request =
+                recommendationService.createRecommendationContext(data);
 
         assertEquals("백엔드", request.desiredJob());
     }
@@ -241,8 +249,8 @@ class RecommendationServiceTest {
         RecommendationData data =
                 recommendationService.getRecommendationData(userId);
 
-        GeminiRecommendationRequest request =
-                recommendationService.createGeminiRequest(data);
+        RecommendationContext request =
+                recommendationService.createRecommendationContext(data);
 
         assertEquals("프론트엔드", request.desiredJob());
     }
@@ -253,8 +261,8 @@ class RecommendationServiceTest {
         RecommendationData data =
                 recommendationService.getRecommendationData(userId);
 
-        GeminiRecommendationRequest request =
-                recommendationService.createGeminiRequest(data);
+        RecommendationContext request =
+                recommendationService.createRecommendationContext(data);
 
         assertNull(data.resume());
         assertEquals("프론트엔드", request.desiredJob());
@@ -273,8 +281,8 @@ class RecommendationServiceTest {
         RecommendationData data =
                 recommendationService.getRecommendationData(userId);
 
-        GeminiRecommendationRequest request =
-                recommendationService.createGeminiRequest(data);
+        RecommendationContext request =
+                recommendationService.createRecommendationContext(data);
 
         assertEquals(
                 "정보처리기사, SQLD",
@@ -311,8 +319,8 @@ class RecommendationServiceTest {
         RecommendationData data =
                 recommendationService.getRecommendationData(userId);
 
-        GeminiRecommendationRequest request =
-                recommendationService.createGeminiRequest(data);
+        RecommendationContext request =
+                recommendationService.createRecommendationContext(data);
 
         assertEquals(
                 List.of(
@@ -334,8 +342,8 @@ class RecommendationServiceTest {
         RecommendationData data =
                 recommendationService.getRecommendationData(userId);
 
-        GeminiRecommendationRequest request =
-                recommendationService.createGeminiRequest(data);
+        RecommendationContext request =
+                recommendationService.createRecommendationContext(data);
 
         assertEquals("서울", request.location());
         assertEquals(60, request.maxCommuteTime());
@@ -359,8 +367,8 @@ class RecommendationServiceTest {
         RecommendationData data =
                 recommendationService.getRecommendationData(userId);
 
-        GeminiRecommendationRequest request =
-                recommendationService.createGeminiRequest(data);
+        RecommendationContext request =
+                recommendationService.createRecommendationContext(data);
 
         assertEquals(
                 List.of("정보처리기사"),
@@ -393,12 +401,12 @@ class RecommendationServiceTest {
         RecommendationData data =
                 recommendationService.getRecommendationData(userId);
 
-        GeminiRecommendationRequest request =
-                recommendationService.createGeminiRequest(data);
+        RecommendationContext request =
+                recommendationService.createRecommendationContext(data);
 
         assertEquals(1, request.recentSearches().size());
 
-        GeminiRecommendationRequest.SearchCondition condition =
+        RecommendationContext.SearchCondition condition =
                 request.recentSearches().get(0);
 
         assertEquals("백엔드", condition.keyword());
@@ -434,12 +442,12 @@ class RecommendationServiceTest {
         RecommendationData data =
                 recommendationService.getRecommendationData(userId);
 
-        GeminiRecommendationRequest request =
-                recommendationService.createGeminiRequest(data);
+        RecommendationContext request =
+                recommendationService.createRecommendationContext(data);
 
         assertEquals(1, request.favorites().size());
 
-        GeminiRecommendationRequest.FavoriteJob favoriteJob =
+        RecommendationContext.FavoriteJob favoriteJob =
                 request.favorites().get(0);
 
         assertEquals("신입 백엔드 개발자", favoriteJob.title());
@@ -452,8 +460,8 @@ class RecommendationServiceTest {
         RecommendationData data =
                 recommendationService.getRecommendationData(userId);
 
-        GeminiRecommendationRequest request =
-                recommendationService.createGeminiRequest(data);
+        RecommendationContext request =
+                recommendationService.createRecommendationContext(data);
 
         assertEquals(7, request.candidateJobs().size());
 
@@ -472,8 +480,8 @@ class RecommendationServiceTest {
         RecommendationData data =
                 recommendationService.getRecommendationData(userId);
 
-        GeminiRecommendationRequest request =
-                recommendationService.createGeminiRequest(data);
+        RecommendationContext request =
+                recommendationService.createRecommendationContext(data);
 
         assertEquals(7, request.candidateJobs().size());
 
@@ -492,8 +500,8 @@ class RecommendationServiceTest {
         RecommendationData data =
                 recommendationService.getRecommendationData(userId);
 
-        GeminiRecommendationRequest request =
-                recommendationService.createGeminiRequest(data);
+        RecommendationContext request =
+                recommendationService.createRecommendationContext(data);
 
         assertTrue(request.candidateJobs().isEmpty());
     }
@@ -509,8 +517,8 @@ class RecommendationServiceTest {
         RecommendationData data =
                 recommendationService.getRecommendationData(userId);
 
-        GeminiRecommendationRequest request =
-                recommendationService.createGeminiRequest(data);
+        RecommendationContext request =
+                recommendationService.createRecommendationContext(data);
 
         assertTrue(request.candidateJobs().isEmpty());
     }
@@ -523,8 +531,8 @@ class RecommendationServiceTest {
 
         data.user().setMaxCommuteTime(null);
 
-        GeminiRecommendationRequest request =
-                recommendationService.createGeminiRequest(data);
+        RecommendationContext request =
+                recommendationService.createRecommendationContext(data);
 
         assertNull(request.maxCommuteTime());
 
@@ -542,8 +550,8 @@ class RecommendationServiceTest {
         RecommendationData data =
                 recommendationService.getRecommendationData(userId);
 
-        GeminiRecommendationRequest request =
-                recommendationService.createGeminiRequest(data);
+        RecommendationContext request =
+                recommendationService.createRecommendationContext(data);
 
         assertEquals(7, request.candidateJobs().size());
 
@@ -579,8 +587,8 @@ class RecommendationServiceTest {
         RecommendationData data =
                 recommendationService.getRecommendationData(userId);
 
-        GeminiRecommendationRequest request =
-                recommendationService.createGeminiRequest(data);
+        RecommendationContext request =
+                recommendationService.createRecommendationContext(data);
 
         assertEquals(5, request.candidateJobs().size());
 
@@ -609,13 +617,12 @@ class RecommendationServiceTest {
 
     @Test
     void recommendationResponseIncludesCommuteTime() {
+        List<Job> jobs = List.of(
+                createMatchingJob(1L, "프론트엔드 개발자", "서울")
+        );
 
-        when(geminiService.generateRecommendations(anyString()))
-                .thenReturn(
-                        new GeminiRecommendationResponse(
-                                List.of(aiJob(1L, "직무와 출퇴근 조건에 적합"))
-                        )
-                );
+        when(jobRepository.findAllByOrderByCreatedAtDesc(any()))
+                .thenReturn(jobs);
 
         RecommendationResponse response =
                 recommendationService.generateRecommendations(userId);
@@ -627,6 +634,9 @@ class RecommendationServiceTest {
 
         assertEquals(1L, job.getJobId());
         assertEquals(40, job.getCommuteTime());
+        assertTrue(job.getReason().contains("40분"));
+
+        verifyNoInteractions(geminiService);
     }
 
     @Test

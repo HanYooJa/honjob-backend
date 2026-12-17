@@ -11,6 +11,7 @@ import com.honjob.dto.GeminiPolicySearchConditionResponse;
 import com.honjob.entity.Policy;
 import com.honjob.exception.ApiException;
 import com.honjob.dto.AiChatHistoryMessage;
+import com.honjob.service.ChatConditionService;
 
 import org.springframework.http.HttpStatus;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,15 +37,20 @@ class AiChatServiceTest {
     @Mock
     private PolicyService policyService;
 
+    @Mock
+    private ChatConditionService chatConditionService;
+
     private AiChatService aiChatService;
 
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
+
         aiChatService = new AiChatService(
                 geminiService,
                 jobService,
-                policyService
+                policyService,
+                chatConditionService
         );
     }
 
@@ -53,7 +59,7 @@ class AiChatServiceTest {
         Long userId = 6L;
         String message = "서울 신입 Java 개발자 채용공고 찾아줘";
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("JOB_SEARCH");
 
         GeminiSearchConditionResponse conditions =
@@ -67,7 +73,7 @@ class AiChatServiceTest {
                         null
                 );
 
-        when(geminiService.extractSearchConditions(message, List.of()))
+        when(chatConditionService.extractSearchConditions(message, List.of()))
                 .thenReturn(conditions);
 
         when(jobService.searchJobs(
@@ -107,7 +113,7 @@ class AiChatServiceTest {
                 response.answer()
         );
 
-        verify(geminiService).extractSearchConditions(message, List.of());
+        verify(chatConditionService).extractSearchConditions(message, List.of());
         verify(jobService).searchJobs(
                 "Java",
                 "서울",
@@ -125,7 +131,7 @@ class AiChatServiceTest {
         Long userId = 6L;
         String message = "부산 신입 개발자 채용공고 찾아줘";
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("JOB_SEARCH");
 
         GeminiSearchConditionResponse conditions =
@@ -139,7 +145,7 @@ class AiChatServiceTest {
                         null
                 );
 
-        when(geminiService.extractSearchConditions(message, List.of()))
+        when(chatConditionService.extractSearchConditions(message, List.of()))
                 .thenReturn(conditions);
 
         when(jobService.searchJobs(
@@ -167,7 +173,7 @@ class AiChatServiceTest {
         Long userId = 6L;
         String message = "서울 신입 Java 개발자 중 출퇴근 1시간 이내 찾아줘";
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("JOB_SEARCH");
 
         GeminiSearchConditionResponse conditions =
@@ -181,7 +187,7 @@ class AiChatServiceTest {
                         60
                 );
 
-        when(geminiService.extractSearchConditions(message, List.of()))
+        when(chatConditionService.extractSearchConditions(message, List.of()))
                 .thenReturn(conditions);
 
         when(jobService.searchJobs(
@@ -230,7 +236,7 @@ class AiChatServiceTest {
         Long userId = 6L;
         String message = "대중교통으로 출퇴근 1분 이내인 백엔드 개발자 채용공고 추천해줘";
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("JOB_SEARCH");
 
         GeminiSearchConditionResponse conditions =
@@ -244,7 +250,7 @@ class AiChatServiceTest {
                         1
                 );
 
-        when(geminiService.extractSearchConditions(message, List.of()))
+        when(chatConditionService.extractSearchConditions(message, List.of()))
                 .thenReturn(conditions);
 
         when(jobService.searchJobs(
@@ -266,7 +272,7 @@ class AiChatServiceTest {
                 response.answer()
         );
 
-        verify(geminiService).extractSearchConditions(message, List.of());
+        verify(chatConditionService).extractSearchConditions(message, List.of());
         verify(jobService).searchJobs(
                 "백엔드 개발자",
                 null,
@@ -283,53 +289,47 @@ class AiChatServiceTest {
     void chatGeneralTest() {
         Long userId = 6L;
         String message = "HonJob에서는 어떤 기능을 사용할 수 있어?";
-        String aiAnswer = "HonJob에서는 채용공고 검색과 청년정책 안내를 이용할 수 있습니다.";
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("GENERAL");
-
-        when(geminiService.generateGeneralAnswer(message, List.of()))
-                .thenReturn(aiAnswer);
 
         AiChatResponse response = aiChatService.chat(userId, message);
 
         assertEquals("GENERAL", response.intent());
         assertTrue(response.recommendations().isEmpty());
         assertTrue(response.policies().isEmpty());
-        assertEquals(aiAnswer, response.answer());
+        assertTrue(response.answer().contains("채용공고 검색"));
+        assertTrue(response.answer().contains("청년정책 검색"));
 
-        verify(geminiService).classifyIntent(message, List.of());
-        verify(geminiService).generateGeneralAnswer(message, List.of());
-        verify(geminiService, never())
-                .extractSearchConditions(anyString(), anyList());
-        verify(geminiService, never())
-                .extractPolicySearchConditions(anyString(), anyList());
-        verifyNoInteractions(jobService, policyService);
+        verify(chatConditionService).classifyIntent(message, List.of());
+
+        verifyNoInteractions(geminiService, jobService, policyService);
     }
 
     @Test
     void chatGeneralWithHistoryTest() {
         Long userId = 6L;
-        String message = "그럼 어떻게 이용하면 돼?";
+        String message = "면접 준비 방법 알려줘";
 
         List<AiChatHistoryMessage> history = List.of(
                 new AiChatHistoryMessage(
                         "user",
-                        "HonJob은 어떤 서비스야?"
+                        "취업 준비를 하고 있어"
                 ),
                 new AiChatHistoryMessage(
                         "assistant",
-                        "HonJob은 채용공고 검색과 청년정책 안내를 제공하는 서비스입니다."
+                        "어떤 도움이 필요하신가요?"
                 )
         );
 
-        String aiAnswer = "원하는 채용공고나 청년정책을 질문으로 입력하면 됩니다.";
+        String aiAnswer = "기업과 직무를 분석하고 예상 질문을 준비하세요.";
 
-        when(geminiService.classifyIntent(message, history))
+        when(chatConditionService.classifyIntent(message, history))
                 .thenReturn("GENERAL");
 
-        when(geminiService.generateGeneralAnswer(message, history))
-                .thenReturn(aiAnswer);
+        when(geminiService.generateSafeAnswer(
+                GeminiService.SafeQuestion.INTERVIEW
+        )).thenReturn(aiAnswer);
 
         AiChatResponse response = aiChatService.chat(
                 userId,
@@ -342,7 +342,13 @@ class AiChatServiceTest {
         assertTrue(response.recommendations().isEmpty());
         assertTrue(response.policies().isEmpty());
 
-        verify(geminiService).generateGeneralAnswer(message, history);
+        verify(chatConditionService).classifyIntent(message, history);
+
+        verify(geminiService).generateSafeAnswer(
+                GeminiService.SafeQuestion.INTERVIEW
+        );
+
+        verifyNoMoreInteractions(geminiService);
         verifyNoInteractions(jobService, policyService);
     }
 
@@ -351,7 +357,7 @@ class AiChatServiceTest {
         Long userId = 6L;
         String message = "경기도 25세 청년 취업 지원 정책 찾아줘";
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("POLICY_SEARCH");
 
         GeminiPolicySearchConditionResponse conditions =
@@ -362,7 +368,7 @@ class AiChatServiceTest {
                         null
                 );
 
-        when(geminiService.extractPolicySearchConditions(message, List.of()))
+        when(chatConditionService.extractPolicySearchConditions(message, List.of()))
                 .thenReturn(conditions);
 
         Policy policy = new Policy();
@@ -385,7 +391,7 @@ class AiChatServiceTest {
         assertEquals("검색 조건에 맞는 청년정책 1건을 찾았습니다.",
                 response.answer());
 
-        verify(geminiService).extractPolicySearchConditions(message, List.of());
+        verify(chatConditionService).extractPolicySearchConditions(message, List.of());
         verify(policyService).getPolicies("취업", "경기도", 25, null);
         verifyNoInteractions(jobService);
     }
@@ -395,7 +401,7 @@ class AiChatServiceTest {
         Long userId = 6L;
         String message = "제주도 70세 청년 취업 지원 정책 찾아줘";
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("POLICY_SEARCH");
 
         GeminiPolicySearchConditionResponse conditions =
@@ -406,7 +412,7 @@ class AiChatServiceTest {
                         null
                 );
 
-        when(geminiService.extractPolicySearchConditions(message, List.of()))
+        when(chatConditionService.extractPolicySearchConditions(message, List.of()))
                 .thenReturn(conditions);
 
         when(policyService.getPolicies("취업", "제주도", 70, null))
@@ -422,8 +428,8 @@ class AiChatServiceTest {
                 response.answer()
         );
 
-        verify(geminiService).classifyIntent(message, List.of());
-        verify(geminiService).extractPolicySearchConditions(message, List.of());
+        verify(chatConditionService).classifyIntent(message, List.of());
+        verify(chatConditionService).extractPolicySearchConditions(message, List.of());
         verify(policyService).getPolicies("취업", "제주도", 70, null);
         verifyNoInteractions(jobService);
     }
@@ -434,10 +440,10 @@ class AiChatServiceTest {
         String message = "청년정책 찾아줘";
         LocalDate today = LocalDate.now();
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("POLICY_SEARCH");
 
-        when(geminiService.extractPolicySearchConditions(message, List.of()))
+        when(chatConditionService.extractPolicySearchConditions(message, List.of()))
                 .thenReturn(new GeminiPolicySearchConditionResponse(
                         null, null, null, null
                 ));
@@ -491,10 +497,10 @@ class AiChatServiceTest {
         String message = "청년정책 신청 기간 알려줘";
         LocalDate today = LocalDate.now();
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("POLICY_SEARCH");
 
-        when(geminiService.extractPolicySearchConditions(message, List.of()))
+        when(chatConditionService.extractPolicySearchConditions(message, List.of()))
                 .thenReturn(new GeminiPolicySearchConditionResponse(
                         null, null, null, null
                 ));
@@ -554,10 +560,10 @@ class AiChatServiceTest {
         String message = "경기도 청년 취업 지원 정책 알려줘";
         LocalDate today = LocalDate.now();
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("POLICY_SEARCH");
 
-        when(geminiService.extractPolicySearchConditions(message, List.of()))
+        when(chatConditionService.extractPolicySearchConditions(message, List.of()))
                 .thenReturn(new GeminiPolicySearchConditionResponse(
                         "취업", "경기도", null, null
                 ));
@@ -608,10 +614,10 @@ class AiChatServiceTest {
         Long userId = 6L;
         String message = "채용공고 찾아줘";
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("JOB_SEARCH");
 
-        when(geminiService.extractSearchConditions(message, List.of()))
+        when(chatConditionService.extractSearchConditions(message, List.of()))
                 .thenReturn(new GeminiSearchConditionResponse(
                         null, null, null, null, null, null, null
                 ));
@@ -630,7 +636,7 @@ class AiChatServiceTest {
                 response.answer()
         );
 
-        verify(geminiService).extractSearchConditions(message, List.of());
+        verify(chatConditionService).extractSearchConditions(message, List.of());
         verify(jobService).searchJobs(
                 null, null, null, null, null, null, null, userId
         );
@@ -642,10 +648,10 @@ class AiChatServiceTest {
         Long userId = 6L;
         String message = "경기도 청년정책 찾아줘";
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("POLICY_SEARCH");
 
-        when(geminiService.extractPolicySearchConditions(message, List.of()))
+        when(chatConditionService.extractPolicySearchConditions(message, List.of()))
                 .thenReturn(new GeminiPolicySearchConditionResponse(
                         null, "경기도", null, null
                 ));
@@ -680,7 +686,7 @@ class AiChatServiceTest {
         Long userId = 6L;
         String message = "잘못된 질문 유형 테스트";
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("INVALID");
 
         ApiException exception = assertThrows(
@@ -700,10 +706,10 @@ class AiChatServiceTest {
         Long userId = 6L;
         String message = "고양시에서 온라인으로 신청할 수 있는 청년정책 알려줘";
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("POLICY_SEARCH");
 
-        when(geminiService.extractPolicySearchConditions(message, List.of()))
+        when(chatConditionService.extractPolicySearchConditions(message, List.of()))
                 .thenReturn(new GeminiPolicySearchConditionResponse(
                         null, "고양시", null, "ONLINE"
                 ));
@@ -737,10 +743,10 @@ class AiChatServiceTest {
         Long userId = 6L;
         String message = "고양시 청년이 온라인으로 신청할 수 있는 전국 정책 알려줘";
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("POLICY_SEARCH");
 
-        when(geminiService.extractPolicySearchConditions(message, List.of()))
+        when(chatConditionService.extractPolicySearchConditions(message, List.of()))
                 .thenReturn(new GeminiPolicySearchConditionResponse(
                         null, "고양시", null, "ONLINE"
                 ));
@@ -774,10 +780,10 @@ class AiChatServiceTest {
         Long userId = 6L;
         String message = "서울 신입 Java 개발자 중 출퇴근 60분 이내 찾아줘";
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("JOB_SEARCH");
 
-        when(geminiService.extractSearchConditions(message, List.of()))
+        when(chatConditionService.extractSearchConditions(message, List.of()))
                 .thenReturn(new GeminiSearchConditionResponse(
                         "Java", "서울", null, "신입", null, null, 60
                 ));
@@ -818,10 +824,10 @@ class AiChatServiceTest {
         Long userId = 6L;
         String message = "채용공고 찾아줘";
 
-        when(geminiService.classifyIntent(message, List.of()))
+        when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("JOB_SEARCH");
 
-        when(geminiService.extractSearchConditions(message, List.of()))
+        when(chatConditionService.extractSearchConditions(message, List.of()))
                 .thenReturn(new GeminiSearchConditionResponse(
                         null, null, null, null, null, null, null
                 ));

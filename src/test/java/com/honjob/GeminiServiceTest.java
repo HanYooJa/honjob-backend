@@ -24,10 +24,13 @@ public class GeminiServiceTest {
             named = "external.api.test",
             matches = "true"
     )
-    void generateContentTest() {
-        String response = geminiService.generateContent(
-                "안녕하세요. 한국어로 짧게 인사해 주세요."
+    void generateSafeAnswerTest() {
+        String response = geminiService.generateSafeAnswer(
+                GeminiService.SafeQuestion.INTERVIEW
         );
+
+        assertNotNull(response);
+        assertFalse(response.isBlank());
 
         System.out.println(response);
     }
