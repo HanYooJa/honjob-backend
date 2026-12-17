@@ -192,4 +192,28 @@ class ChatConditionServiceTest {
         assertNull(result.keyword());
         assertNull(result.age());
     }
+
+    @Test
+    void preservesPolicyConditionsWhenChangingApplicationType() {
+        List<AiChatHistoryMessage> history = List.of(
+                new AiChatHistoryMessage(
+                        "user",
+                        "고양시에 거주하는 24살 청년이 신청할 수 있는 청년정책 알려줘"
+                )
+        );
+
+        String message = "온라인으로 신청할 수 있는 것만 알려줘";
+
+        assertEquals(
+                "POLICY_SEARCH",
+                service.classifyIntent(message, history)
+        );
+
+        GeminiPolicySearchConditionResponse result =
+                service.extractPolicySearchConditions(message, history);
+
+        assertEquals("고양시", result.region());
+        assertEquals(24, result.age());
+        assertEquals("ONLINE", result.applicationType());
+    }
 }

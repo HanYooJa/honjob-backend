@@ -66,7 +66,11 @@ public class ChatConditionService {
                 || text.contains("으로찾아")
                 || text.contains("로찾아")
                 || text.contains("으로추천")
-                || text.contains("로추천");
+                || text.contains("로추천")
+                || text.contains("온라인")
+                || text.contains("오프라인")
+                || text.contains("인터넷신청")
+                || text.contains("방문신청");
     }
 
     public String classifyIntent(
