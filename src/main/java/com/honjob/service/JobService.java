@@ -10,6 +10,8 @@ import com.honjob.entity.User;
 import com.honjob.dto.Coordinate;
 import com.honjob.dto.JobSearchResult;
 import com.honjob.dto.JobPageResponse;
+import com.honjob.dto.CommuteCandidateResponse;
+import com.honjob.dto.CommuteCandidatesResponse;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -326,6 +328,96 @@ public class JobService {
         }
 
         return results;
+    }
+
+    public CommuteCandidatesResponse getCommuteCandidates(
+            String keyword,
+            String location,
+            String jobCategory,
+            String careerType,
+            String employmentType,
+            String certificate,
+            Long userId
+    ) {
+        if (userId == null) {
+            throw new ApiException(
+                    HttpStatus.UNAUTHORIZED,
+                    "UNAUTHORIZED",
+                    "로그인이 필요합니다."
+            );
+        }
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.NOT_FOUND,
+                        "USER_NOT_FOUND",
+                        "사용자를 찾을 수 없습니다."
+                ));
+
+        String departureAddress = user.getDepartureAddress();
+
+        if (departureAddress == null || departureAddress.isBlank()) {
+            departureAddress = user.getLocation();
+        }
+
+        if (departureAddress == null || departureAddress.isBlank()) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "LOCATION_REQUIRED",
+                    "마이페이지에서 출발지 또는 거주 지역을 등록해 주세요."
+            );
+        }
+
+        Coordinate coordinate =
+                geocodingService.getCoordinate(departureAddress);
+
+        if (coordinate == null) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "LOCATION_REQUIRED",
+                    "출발지의 위치를 확인할 수 없습니다."
+            );
+        }
+
+        Specification<Job> spec = buildJobSpecification(
+                keyword,
+                location,
+                jobCategory,
+                careerType,
+                employmentType,
+                certificate
+        );
+
+        Sort sort = Sort.by(Sort.Direction.DESC, "jobId");
+
+        List<Job> jobs = spec == null
+                ? jobRepository.findAll(sort)
+                : jobRepository.findAll(spec, sort);
+
+        List<CommuteCandidateResponse> candidates = jobs.stream()
+                .filter(job -> job.getLatitude() != null
+                        && job.getLongitude() != null)
+                .map(job -> new CommuteCandidateResponse(
+                        job.getJobId(),
+                        job.getTitle(),
+                        job.getCompanyName(),
+                        job.getLocation(),
+                        job.getCareerType(),
+                        job.getEmploymentType(),
+                        job.getJobCategory(),
+                        job.getDeadline() == null
+                                ? null
+                                : job.getDeadline().toString(),
+                        job.getLatitude().doubleValue(),
+                        job.getLongitude().doubleValue()
+                ))
+                .toList();
+
+        return new CommuteCandidatesResponse(
+                coordinate.getLatitude(),
+                coordinate.getLongitude(),
+                candidates
+        );
     }
 
     private Specification<Job> buildJobSpecification(

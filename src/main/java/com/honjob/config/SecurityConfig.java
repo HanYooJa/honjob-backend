@@ -94,6 +94,12 @@ public class SecurityConfig {
                         "/auth/naver/signup"
                 ).permitAll()
 
+                // 회원 전용 출퇴근 시간 계산 API
+                .requestMatchers(
+                        HttpMethod.GET,
+                        "/jobs/commute-candidates"
+                ).authenticated()
+
                 // 공개 조회 API
                 .requestMatchers(
                         HttpMethod.GET,
@@ -111,6 +117,7 @@ public class SecurityConfig {
                         "/search-history",
                         "/certificates",
                         "/recommendations",
+                        "/recommendations/commute-candidates",
                         "/resumes/me"
                 ).authenticated()
 

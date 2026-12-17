@@ -12,6 +12,8 @@ import com.honjob.entity.Policy;
 import com.honjob.exception.ApiException;
 import com.honjob.dto.AiChatHistoryMessage;
 import com.honjob.service.ChatConditionService;
+import com.honjob.dto.CommuteCandidateResponse;
+import com.honjob.dto.CommuteCandidatesResponse;
 
 import org.springframework.http.HttpStatus;
 import org.junit.jupiter.api.BeforeEach;
@@ -190,51 +192,73 @@ class AiChatServiceTest {
         when(chatConditionService.extractSearchConditions(message, List.of()))
                 .thenReturn(conditions);
 
-        when(jobService.searchJobs(
+        when(jobService.getCommuteCandidates(
                 "Java",
                 "서울",
                 null,
                 "신입",
                 null,
                 null,
-                60,
                 userId
-        )).thenReturn(List.of(
-                new JobSearchResult(
-                        1L,
-                        "Java 백엔드 개발자",
-                        "테스트기업",
-                        "서울 강남구",
-                        "신입",
-                        45,
-                        "개발"
+        )).thenReturn(new CommuteCandidatesResponse(
+                37.5,
+                127.0,
+                List.of(
+                        new CommuteCandidateResponse(
+                                1L,
+                                "Java 백엔드 개발자",
+                                "테스트기업",
+                                "서울 강남구",
+                                "신입",
+                                "정규직",
+                                "개발",
+                                null,
+                                37.6,
+                                127.1
+                        )
                 )
         ));
 
         AiChatResponse response = aiChatService.chat(userId, message);
 
-        assertEquals(1, response.recommendations().size());
-        assertEquals(
-                45,
-                response.recommendations().get(0).commuteTime()
-        );
+        assertEquals("JOB_SEARCH", response.intent());
+        assertTrue(response.recommendations().isEmpty());
+        assertNotNull(response.commuteData());
 
-        verify(jobService).searchJobs(
+        var commuteData = response.commuteData();
+
+        assertEquals(60, commuteData.maxCommuteTime());
+        assertEquals(37.5, commuteData.startLatitude());
+        assertEquals(127.0, commuteData.startLongitude());
+        assertEquals(1, commuteData.candidates().size());
+
+        var candidate = commuteData.candidates().get(0);
+
+        assertEquals(1L, candidate.job().jobId());
+        assertEquals("Java 백엔드 개발자", candidate.job().title());
+        assertNull(candidate.job().commuteTime());
+        assertEquals(37.6, candidate.latitude());
+        assertEquals(127.1, candidate.longitude());
+
+        verify(jobService).getCommuteCandidates(
                 "Java",
                 "서울",
                 null,
                 "신입",
                 null,
                 null,
-                60,
                 userId
         );
+
+        verifyNoMoreInteractions(jobService);
+        verifyNoInteractions(geminiService, policyService);
     }
 
     @Test
     void chatSearchWithCommuteTimeEmptyTest() {
         Long userId = 6L;
-        String message = "대중교통으로 출퇴근 1분 이내인 백엔드 개발자 채용공고 추천해줘";
+        String message =
+                "대중교통으로 출퇴근 1분 이내인 백엔드 개발자 채용공고 추천해줘";
 
         when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("JOB_SEARCH");
@@ -253,36 +277,43 @@ class AiChatServiceTest {
         when(chatConditionService.extractSearchConditions(message, List.of()))
                 .thenReturn(conditions);
 
-        when(jobService.searchJobs(
+        when(jobService.getCommuteCandidates(
                 "백엔드 개발자",
                 null,
                 null,
                 null,
                 null,
                 null,
-                1,
                 userId
-        )).thenReturn(List.of());
+        )).thenReturn(new CommuteCandidatesResponse(
+                37.5,
+                127.0,
+                List.of()
+        ));
 
         AiChatResponse response = aiChatService.chat(userId, message);
 
+        assertEquals("JOB_SEARCH", response.intent());
         assertTrue(response.recommendations().isEmpty());
-        assertEquals(
-                "검색 조건에 맞는 채용공고를 찾지 못했습니다.",
-                response.answer()
-        );
+        assertNotNull(response.commuteData());
+        assertEquals(1, response.commuteData().maxCommuteTime());
+        assertTrue(response.commuteData().candidates().isEmpty());
 
-        verify(chatConditionService).extractSearchConditions(message, List.of());
-        verify(jobService).searchJobs(
+        verify(chatConditionService)
+                .extractSearchConditions(message, List.of());
+
+        verify(jobService).getCommuteCandidates(
                 "백엔드 개발자",
                 null,
                 null,
                 null,
                 null,
                 null,
-                1,
                 userId
         );
+
+        verifyNoMoreInteractions(jobService);
+        verifyNoInteractions(geminiService, policyService);
     }
 
     @Test
@@ -778,7 +809,8 @@ class AiChatServiceTest {
     @Test
     void chatJobRecommendationReasonWithConditionsTest() {
         Long userId = 6L;
-        String message = "서울 신입 Java 개발자 중 출퇴근 60분 이내 찾아줘";
+        String message =
+                "서울 신입 Java 개발자 중 출퇴근 60분 이내 찾아줘";
 
         when(chatConditionService.classifyIntent(message, List.of()))
                 .thenReturn("JOB_SEARCH");
@@ -788,35 +820,51 @@ class AiChatServiceTest {
                         "Java", "서울", null, "신입", null, null, 60
                 ));
 
-        when(jobService.searchJobs(
-                "Java", "서울", null, "신입", null, null, 60, userId
-        )).thenReturn(List.of(
-                new JobSearchResult(
-                        1L,
-                        "Java 백엔드 개발자",
-                        "테스트기업",
-                        "서울 강남구",
-                        "신입",
-                        45,
-                        "개발"
+        when(jobService.getCommuteCandidates(
+                "Java", "서울", null, "신입", null, null, userId
+        )).thenReturn(new CommuteCandidatesResponse(
+                37.5,
+                127.0,
+                List.of(
+                        new CommuteCandidateResponse(
+                                1L,
+                                "Java 백엔드 개발자",
+                                "테스트기업",
+                                "서울 강남구",
+                                "신입",
+                                "정규직",
+                                "개발",
+                                null,
+                                37.6,
+                                127.1
+                        )
                 )
         ));
 
         AiChatResponse response = aiChatService.chat(userId, message);
 
         assertEquals("JOB_SEARCH", response.intent());
-        assertEquals(1, response.recommendations().size());
+        assertNotNull(response.commuteData());
+        assertEquals(1, response.commuteData().candidates().size());
 
-        String reason = response.recommendations().get(0).reason();
+        var job = response.commuteData().candidates().get(0).job();
+
+        String reason = job.reason();
 
         assertNotNull(reason);
         assertTrue(reason.contains("서울 강남구에서 근무하는"));
         assertTrue(reason.contains("신입 경력 조건"));
         assertTrue(reason.contains("Java 관련 직무"));
-        assertTrue(reason.contains("45분"));
-        assertTrue(reason.contains("60분 이내"));
 
-        verifyNoInteractions(policyService);
+        assertNull(job.commuteTime());
+        assertEquals(60, response.commuteData().maxCommuteTime());
+
+        verify(jobService).getCommuteCandidates(
+                "Java", "서울", null, "신입", null, null, userId
+        );
+
+        verifyNoMoreInteractions(jobService);
+        verifyNoInteractions(geminiService, policyService);
     }
 
     @Test

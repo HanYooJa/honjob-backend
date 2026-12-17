@@ -28,6 +28,8 @@ public class TransitService {
     private static final Logger log =
             LoggerFactory.getLogger(TransitService.class);
     private final String apiKey;
+    @Value("${odsay.server-call-enabled:true}")
+    private boolean serverCallEnabled = true;
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
 
@@ -64,6 +66,14 @@ public class TransitService {
             double endLongitude,
             double endLatitude
     ) {
+
+        if (!serverCallEnabled) {
+            throw new ApiException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "TRANSIT_SERVER_CALL_DISABLED",
+                    "출퇴근 시간은 웹 화면에서 조회해 주세요."
+            );
+        }
 
         URI uri = UriComponentsBuilder
                 .fromUriString("https://api.odsay.com")

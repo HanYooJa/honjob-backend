@@ -18,6 +18,8 @@ import com.honjob.dto.RecommendationJobResponse;
 import com.honjob.repository.ResumeRepository;
 import com.honjob.entity.Resume;
 import com.honjob.dto.Coordinate;
+import com.honjob.dto.RecommendationCandidateResponse;
+import com.honjob.dto.RecommendationCandidatesResponse;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -106,7 +108,22 @@ public class RecommendationService {
         );
     }
 
-    public RecommendationContext createRecommendationContext(RecommendationData data) {
+    public RecommendationContext createRecommendationContext(
+            RecommendationData data
+    ) {
+        return createRecommendationContext(data, true);
+    }
+
+    private RecommendationContext createRecommendationContextWithoutCommute(
+            RecommendationData data
+    ) {
+        return createRecommendationContext(data, false);
+    }
+
+    private RecommendationContext createRecommendationContext(
+            RecommendationData data,
+            boolean calculateCommute
+    ) {
 
         Resume resume = data.resume();
 
@@ -157,7 +174,7 @@ public class RecommendationService {
                         .toList();
 
         List<RecommendationContext.CandidateJob> candidateJobs =
-                createCandidateJobs(data);
+                createCandidateJobs(data, calculateCommute);
 
         return new RecommendationContext(
                 desiredJob,
@@ -172,9 +189,12 @@ public class RecommendationService {
     }
 
     private List<RecommendationContext.CandidateJob> createCandidateJobs(
-            RecommendationData data
+            RecommendationData data,
+            boolean calculateCommute
     ) {
-        Integer maxCommuteTime = data.user().getMaxCommuteTime();
+        Integer maxCommuteTime = calculateCommute
+                ? data.user().getMaxCommuteTime()
+                : null;
 
         Coordinate departureCoordinate = null;
 
@@ -405,6 +425,93 @@ public class RecommendationService {
                 candidate,
                 score,
                 String.join(" ", reasons)
+        );
+    }
+
+    public RecommendationCandidatesResponse getRecommendationCandidates(Long userId) {
+
+        RecommendationData data = getRecommendationData(userId);
+
+        Integer maxCommuteTime = data.user().getMaxCommuteTime();
+
+        Coordinate departureCoordinate = null;
+
+        if (maxCommuteTime != null) {
+            try {
+                departureCoordinate =
+                        commuteTimeService.getDepartureCoordinate(data.user());
+            } catch (RestClientException e) {
+                throw new ApiException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "GEOCODING_API_UNAVAILABLE",
+                        "현재 출발지 위치를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요."
+                );
+            }
+
+            if (departureCoordinate == null) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "LOCATION_REQUIRED",
+                        "출퇴근 시간 계산을 위해 출발지 또는 거주 지역을 확인해 주세요."
+                );
+            }
+        }
+
+        RecommendationContext context =
+                createRecommendationContextWithoutCommute(data);
+
+        List<RecommendationCandidateResponse> candidates =
+                context.candidateJobs().stream()
+                        .map(candidate -> scoreCandidate(context, candidate))
+                        .filter(scored -> scored.score() > 0)
+                        .sorted(
+                                java.util.Comparator
+                                        .comparingInt(ScoredJob::score)
+                                        .reversed()
+                        )
+                        .map(scored -> {
+                            var candidate = scored.candidate();
+
+                            Job job = data.jobs().stream()
+                                    .filter(item -> item.getJobId()
+                                            .equals(candidate.jobId()))
+                                    .findFirst()
+                                    .orElseThrow();
+
+                            RecommendationJobResponse response =
+                                    new RecommendationJobResponse(
+                                            job.getJobId(),
+                                            job.getTitle(),
+                                            job.getCompanyName(),
+                                            job.getLocation(),
+                                            job.getCareerType(),
+                                            scored.reason(),
+                                            job.getEmploymentType(),
+                                            job.getDeadline(),
+                                            null
+                                    );
+
+                            return new RecommendationCandidateResponse(
+                                    response,
+                                    job.getLatitude() == null
+                                            ? null
+                                            : job.getLatitude().doubleValue(),
+                                    job.getLongitude() == null
+                                            ? null
+                                            : job.getLongitude().doubleValue()
+                            );
+                        })
+                        .toList();
+
+        return new RecommendationCandidatesResponse(
+                maxCommuteTime,
+                departureCoordinate == null
+                        ? null
+                        : departureCoordinate.getLatitude(),
+                departureCoordinate == null
+                        ? null
+                        : departureCoordinate.getLongitude(),
+                candidates
         );
     }
 

@@ -9,6 +9,9 @@ import com.honjob.dto.GeminiPolicySearchConditionResponse;
 import com.honjob.entity.Policy;
 import com.honjob.exception.ApiException;
 import com.honjob.dto.AiChatHistoryMessage;
+import com.honjob.dto.AiChatCommuteCandidate;
+import com.honjob.dto.AiChatCommuteData;
+import com.honjob.dto.CommuteCandidatesResponse;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -114,6 +117,10 @@ public class AiChatService {
         GeminiSearchConditionResponse conditions =
                 chatConditionService.extractSearchConditions(message, history);
 
+        if (conditions.maxCommuteTime() != null) {
+            return searchCommuteCandidates(userId, conditions);
+        }
+
         List<JobSearchResult> jobs = jobService.searchJobs(
                 conditions.keyword(),
                 conditions.location(),
@@ -121,7 +128,7 @@ public class AiChatService {
                 conditions.careerType(),
                 conditions.employmentType(),
                 conditions.certificate(),
-                conditions.maxCommuteTime(),
+                null,
                 userId
         );
 
@@ -152,6 +159,66 @@ public class AiChatService {
                 recommendations,
                 "JOB_SEARCH",
                 List.of()
+        );
+    }
+
+    private AiChatResponse searchCommuteCandidates(
+            Long userId,
+            GeminiSearchConditionResponse conditions
+    ) {
+        CommuteCandidatesResponse response =
+                jobService.getCommuteCandidates(
+                        conditions.keyword(),
+                        conditions.location(),
+                        conditions.jobCategory(),
+                        conditions.careerType(),
+                        conditions.employmentType(),
+                        conditions.certificate(),
+                        userId
+                );
+
+        List<AiChatCommuteCandidate> candidates =
+                response.candidates().stream()
+                        .map(candidate -> new AiChatCommuteCandidate(
+                                new AiChatJobResponse(
+                                        candidate.jobId(),
+                                        candidate.title(),
+                                        candidate.companyName(),
+                                        candidate.location(),
+                                        candidate.careerType(),
+                                        null,
+                                        createJobRecommendationReason(
+                                                new JobSearchResult(
+                                                        candidate.jobId(),
+                                                        candidate.title(),
+                                                        candidate.companyName(),
+                                                        candidate.location(),
+                                                        candidate.careerType(),
+                                                        null,
+                                                        candidate.jobCategory()
+                                                ),
+                                                conditions
+                                        )
+                                ),
+                                candidate.latitude(),
+                                candidate.longitude()
+                        ))
+                        .toList();
+
+        AiChatCommuteData commuteData =
+                new AiChatCommuteData(
+                        conditions.maxCommuteTime(),
+                        response.startLatitude(),
+                        response.startLongitude(),
+                        candidates
+                );
+
+        return new AiChatResponse(
+                "출퇴근 시간을 계산하고 있습니다.",
+                List.of(),
+                "JOB_SEARCH",
+                List.of(),
+                commuteData
         );
     }
 
