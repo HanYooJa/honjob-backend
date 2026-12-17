@@ -12,6 +12,9 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.net.URI;
 import java.time.ZoneId;
 import java.time.Clock;
@@ -22,6 +25,8 @@ import tools.jackson.core.JacksonException;
 
 @Service
 public class TransitService {
+    private static final Logger log =
+            LoggerFactory.getLogger(TransitService.class);
     private final String apiKey;
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
@@ -84,6 +89,9 @@ public class TransitService {
 
         } catch (RestClientResponseException e) {
 
+            log.warn("ODsay HTTP error: status={}",
+                    e.getStatusCode().value());
+
             if (e.getStatusCode().value() == 429) {
                 throw new ApiException(
                         HttpStatus.TOO_MANY_REQUESTS,
@@ -136,6 +144,10 @@ public class TransitService {
                 String errorCode = codeNode.isString()
                         ? codeNode.asString()
                         : String.valueOf(codeNode.asInt());
+
+                log.warn("ODsay API error: code={}",
+                        errorCode.matches("-?[0-9]{1,10}")
+                                ? errorCode : "UNKNOWN");
 
                 return switch (errorCode) {
                     case "-98", "-99", "3", "4", "5", "6" -> null;
