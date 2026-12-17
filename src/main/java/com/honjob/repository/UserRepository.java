@@ -2,9 +2,6 @@ package com.honjob.repository;
 
 import com.honjob.entity.User;
 
-import jakarta.persistence.LockModeType;
-
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -19,11 +16,15 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByEmail(String email);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT u FROM User u WHERE u.email = :email")
+    @Query(
+            value = "SELECT * FROM users WHERE email = :email FOR UPDATE",
+            nativeQuery = true
+    )
     Optional<User> findByEmailForUpdate(@Param("email") String email);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT u FROM User u WHERE u.userId = :userId")
+    @Query(
+            value = "SELECT * FROM users WHERE user_id = :userId FOR UPDATE",
+            nativeQuery = true
+    )
     Optional<User> findByIdForUpdate(@Param("userId") Long userId);
 }
